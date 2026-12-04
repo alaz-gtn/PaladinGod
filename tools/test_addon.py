@@ -642,9 +642,52 @@ def menu_rows():
 
 S.bags = lua.table_from({0: lua.table_from([lua.table(700, 5), lua.table(701, 10), lua.table(703, 2)])})
 G.Fire("BAG_UPDATE_DELAYED")
-G.NAMED["PaladinGodFoodRow"].scripts.OnClick(G.NAMED["PaladinGodFoodRow"])
+frow = G.NAMED["PaladinGodFoodRow"]
+
+
+def food_click(row=None):
+    """A click on the food row: the game's secure button runs its action, then the addon's hook"""
+    row = row or frow
+    row.hooks.OnClick(row, "LeftButton", True)
+    row.hooks.OnClick(row, "LeftButton", False)
+
+
+def eats():
+    return (frow.attrs["type"], frow.attrs["item"], frow.eatID)
+
+
+check(frow.template == "SecureActionButtonTemplate" and eats() == (None, None, None),
+      f"two kinds of XP food: the row eats nothing itself: {eats()}")
+food_click()
 check(menu_rows() == [("Roast Raptor  x5", "item", "item:700"), ("Roasted Boar Meat  x2", "item", "item:703")],
       f"a click: your food that makes you Well Fed, not the bread: {menu_rows()}")
+# The Roasted Boar Meat eaten: one kind left. The open list goes, and the row eats it
+S.bags = lua.table_from({0: lua.table_from([lua.table(700, 5), lua.table(701, 10)])})
+G.Fire("BAG_UPDATE_DELAYED")
+check(eats() == ("item", "item:700", 700) and not menu.shown,
+      f"only one kind of XP food: the open list goes, and a click on the row eats it: {eats()}")
+food_click()
+check(not menu.shown, "that click opens no list")
+frow.scripts.OnEnter(frow)
+check(list(G.TOOLTIP.values()) == [L.CLICK_EAT], f"its tooltip says so: {list(G.TOOLTIP.values())}")
+# A fight starts with it there: it goes before the game locks it, and nothing touches it in the fight
+S.combat = True
+G.Fire("PLAYER_REGEN_DISABLED")
+check(not frow.shown and not food.shown and eats() == (None, None, None), "a fight starts: the food row goes, and its click with it")
+S.bags = lua.table_from({0: lua.table_from([lua.table(700, 5), lua.table(701, 10), lua.table(703, 2)])})
+G.Fire("BAG_UPDATE_DELAYED")
+S.now = S.now + 1
+G.RunTimers()
+ns.UpdateBuffs()
+check(list(G.BLOCKED.values()) == [] and not frow.shown, f"in the fight nothing of it is touched: {list(G.BLOCKED.values())}")
+S.combat = False
+G.Fire("PLAYER_REGEN_ENABLED")
+check(frow.shown and eats() == (None, None, None), f"after it, two kinds again: the row opens the list: {eats()}")
+frow.scripts.OnEnter(frow)
+check(list(G.TOOLTIP.values()) == [L.CLICK_FOOD], f"and its tooltip says that: {list(G.TOOLTIP.values())}")
+food_click()
+check(menu_rows() == [("Roast Raptor  x5", "item", "item:700"), ("Roasted Boar Meat  x2", "item", "item:703")],
+      f"the list again: {menu_rows()}")
 G.Fire("PLAYER_REGEN_DISABLED")
 check(not menu.shown, "a fight starts: the list goes")
 G.Fire("PLAYER_REGEN_ENABLED")
@@ -691,9 +734,9 @@ S["items"][17033] = 0
 G.Fire("BAG_UPDATE_DELAYED")
 auras(Devotion_Aura=(0, 0), Blessing_of_Might=(3600, 3600))
 check(extras() == [(L.FOOD_MISSING, 19705, True), symbol], f"with the food reminder, under it: {extras()}")
-foodrow.scripts.OnClick(foodrow)
+food_click(foodrow)
 check(G.NAMED["PaladinGodFoodMenu"].shown and G.Same(G.NAMED["PaladinGodFoodMenu"].point[2], foodrow), "the food row still opens its list")
-foodrow.scripts.OnClick(foodrow)
+food_click(foodrow)
 auras(Devotion_Aura=(0, 0), Blessing_of_Might=(3600, 3600), Well_Fed=(800, 900))
 G.MERCHANT = lua.table(4470, 17033)
 printed.clear()

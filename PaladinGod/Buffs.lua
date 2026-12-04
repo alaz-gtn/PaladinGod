@@ -405,10 +405,36 @@ local function ToggleFoodMenu()
 end
 ns.ToggleFoodMenu = ToggleFoodMenu
 
--- The small list beside the chat, out of combat: the food reminder (a click lists your XP food) and
--- your reagents running low, from Reagents.lua, the family's file. Plain buttons: the food one only
--- opens its list, which is built out of combat, and the reagents' say what they're for
+-- The small list beside the chat, out of combat: the food reminder and your reagents running low,
+-- from Reagents.lua, the family's file. The food one is one of the game's secure buttons: with a
+-- single XP food in your bags its click eats it; with more, or none, it opens the list to pick from.
+-- The reagents' are plain buttons that say what they're for
 local reagentRows = {}
+local entering -- the fight is starting: the game still lets its secure buttons go
+
+local function FoodRow_OnEnter(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	if self.eatID and GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.eatID) end
+	GameTooltip:AddLine(self.eatID and L.CLICK_EAT or L.CLICK_FOOD, 0.4, 0.8, 1)
+	GameTooltip:Show()
+end
+
+-- Made the first time it shows, out of combat
+local function FoodRow()
+	if foodRow then return foodRow end
+	foodRow = CreateFrame("Button", "PaladinGodFoodRow", food, "SecureActionButtonTemplate")
+	foodRow:RegisterForClicks("AnyUp", "AnyDown")
+	foodRow:SetSize(150, ROW)
+	foodRow:Hide()
+	DarkRow(foodRow)
+	foodRow:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+	foodRow:HookScript("OnClick", function(self, _, down)
+		if not down and not self.eatID then ToggleFoodMenu() end
+	end)
+	foodRow:SetScript("OnEnter", FoodRow_OnEnter)
+	foodRow:SetScript("OnLeave", GameTooltip_Hide)
+	return foodRow
+end
 
 local function ItemName(item)
 	return C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item) or ("item " .. item)
@@ -435,9 +461,21 @@ local function ReagentRow(i)
 end
 
 local function UpdateFood()
+	-- In a fight the food row, and the list holding it, can't be shown, hidden or changed: they all
+	-- went as the fight started (PLAYER_REGEN_DISABLED)
+	if InCombatLockdown() and not entering then return end
+	local foodRow = FoodRow()
 	-- On another class nothing at all, not even the samples
 	local paladin = ns.IsPaladin()
-	local fed = (ns.unlocked and paladin and ns.db.food.enabled) or FoodMissing()
+	local missing = FoodMissing()
+	local fed = (ns.unlocked and paladin and ns.db.food.enabled) or missing
+	-- Only one XP food in your bags: the click eats it, no list to pick it from (an open one goes)
+	local eat = missing and not ns.unlocked and #foodStock == 1 and foodStock[1].id or nil
+	local use = eat and ("item:" .. eat) or nil
+	if foodRow:GetAttribute("type") ~= (use and "item" or nil) then foodRow:SetAttribute("type", use and "item" or nil) end
+	if foodRow:GetAttribute("item") ~= use then foodRow:SetAttribute("item", use) end
+	foodRow.eatID = eat
+	if eat then menu:Hide() end
 	-- Under the food: your reagents running low, then your gear and bags (Repair.lua, the family's)
 	local reagents = {}
 	if ns.unlocked and paladin then
@@ -468,9 +506,7 @@ local function UpdateFood()
 		Place(foodRow)
 	else
 		foodRow:Hide()
-		-- The list is made of the game's secure buttons: in a fight it can't be hidden, and it was
-		-- already closed as the fight started (PLAYER_REGEN_DISABLED)
-		if not InCombatLockdown() then menu:Hide() end
+		menu:Hide()
 	end
 	for i, r in ipairs(reagents) do
 		local b = ReagentRow(i)
@@ -593,18 +629,6 @@ Reminder("fury")
 food = CreateFrame("Frame", "PaladinGodFood", UIParent)
 food:SetSize(150, ROW)
 food:Hide()
-foodRow = CreateFrame("Button", "PaladinGodFoodRow", food)
-foodRow:SetSize(150, ROW)
-foodRow:Hide()
-DarkRow(foodRow)
-foodRow:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
-foodRow:SetScript("OnClick", ToggleFoodMenu)
-foodRow:SetScript("OnEnter", function(self)
-	GameTooltip:SetOwner(self, "ANCHOR_TOP")
-	GameTooltip:AddLine(L.CLICK_FOOD, 0.4, 0.8, 1)
-	GameTooltip:Show()
-end)
-foodRow:SetScript("OnLeave", GameTooltip_Hide)
 function food:placeDefault()
 	if not ChatFrame1 then return false end
 	self:ClearAllPoints()
@@ -668,5 +692,8 @@ events:SetScript("OnEvent", function(self, event, unit, _, spellID)
 	else
 		Scan()
 	end
+	-- As the fight starts the game still lets its buttons go: the food row goes with it
+	entering = event == "PLAYER_REGEN_DISABLED"
 	ns.UpdateBuffs()
+	entering = false
 end)
